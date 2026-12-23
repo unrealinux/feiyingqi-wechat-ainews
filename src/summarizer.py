@@ -50,6 +50,13 @@ _LLM_PROVIDERS = {
         "AGNES_API_KEY",
         "text_model",
     ),
+    "ark": (
+        "ark",
+        "https://ark.cn-beijing.volces.com/api/plan/v3",
+        "deepseek-v4.1-flash-1214",
+        "ARK_API_KEY",
+        "model",
+    ),
     "deepseek": (
         "deepseek",
         "https://api.deepseek.com/v1",
@@ -82,7 +89,7 @@ _LLM_PROVIDERS = {
 }
 
 # llm.provider = auto 时的探测顺序（先挑当前最可用的）
-_AUTO_ORDER = ["agnes", "deepseek", "zhipu", "siliconflow", "openrouter", "openai"]
+_AUTO_ORDER = ["agnes", "ark", "deepseek", "zhipu", "siliconflow", "openrouter", "openai"]
 
 # 单次生成调用的超时与尝试次数。agnes 实测很慢（5 个 token 要 24s），
 # 180s 跑 2500~3500 字的完整 JSON 经常不够：2026-10-27/28 两次定时任务都是
@@ -170,6 +177,16 @@ EDITORIAL_STYLE_RULES = (
 
 class Summarizer:
     """AI 摘要生成器"""
+
+    def _extra_body(self) -> dict:
+        """ark 的 deepseek-v4.1 是推理模型：reasoning 会把 max_tokens 吃光、content 留空。
+
+        2026-12-23 切 ark 后首跑就撞上（finish_reason=length，0 字符），写稿不需要
+        思考链，关掉。其他 provider 不传。
+        """
+        if getattr(self, "provider", None) == "ark":
+            return {"thinking": {"type": "disabled"}}
+        return {}
 
     def __init__(self):
         config = load_config()
@@ -287,6 +304,7 @@ class Summarizer:
                 temperature=0.9,
                 max_tokens=4000,
                 timeout=60,
+                extra_body=self._extra_body(),
             )
 
             article = response.choices[0].message.content
@@ -424,6 +442,7 @@ JSON 结构如下：
                     temperature=0.85 if attempt == 1 else (1.0 if ai_feedback else 0.5),
                     max_tokens=6000,
                     timeout=LLM_CALL_TIMEOUT,
+                    extra_body=self._extra_body(),
                 )
                 raw = response.choices[0].message.content or ""
                 finish = getattr(response.choices[0], "finish_reason", None)
