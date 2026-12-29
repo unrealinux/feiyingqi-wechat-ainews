@@ -22,6 +22,8 @@ ALERT_LOG = Path("logs/alerts.jsonl")
 # 本地建草稿台账：微信草稿箱只装“未发布”的草稿，发出去/删掉就不在列表里了，
 # 所以 AGENTS.md 的“一天 ≤1 篇”不能只靠 draft/batchget 数。
 DRAFT_LEDGER = Path("logs/drafts_created.jsonl")
+# LLM / 出图用量台账：每次调用的 usage 原样落盘，供对账（2026-12-29 加）。
+USAGE_LOG = Path("logs/usage.jsonl")
 
 
 def _append_jsonl(path: Path, record: Dict) -> None:
@@ -90,6 +92,19 @@ def _percentile(sorted_values: List[float], pct: float) -> Optional[float]:
         len(sorted_values) - 1, int(round((pct / 100) * (len(sorted_values) - 1)))
     )
     return round(float(sorted_values[idx]), 1)
+
+
+def record_usage(source: str, model: str, usage: Optional[Dict] = None, **extra) -> None:
+    """记一笔 API 用量（token / 图片张数）。失败只 warning，不影响主流程。"""
+    record = {
+        "time": datetime.now().isoformat(timespec="seconds"),
+        "source": source,
+        "model": model,
+    }
+    if usage is not None:
+        record["usage"] = usage
+    record.update(extra)
+    _append_jsonl(USAGE_LOG, record)
 
 
 def record_draft_created(title: str, media_id: str = "") -> None:

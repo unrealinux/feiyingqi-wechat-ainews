@@ -235,6 +235,110 @@ def _load_font(size: int):
     return load_font(size)
 
 
+def _baoyu_script() -> Path:
+    return Path(__file__).resolve().parents[1] / ".agents" / "skills" / "baoyu-image-gen" / "scripts" / "main.ts"
+
+
+def _bun_bin() -> str:
+    import shutil
+
+    return shutil.which("bun") or str(Path.home() / ".bun" / "bin" / "bun")
+
+
+def _fetch_baoyu_image(api_key: str, prompt: str, endpoint: str, timeout: int) -> Optional[bytes]:
+    """走项目里的 baoyu-image-gen 技能（bun 脚本）出图；失败返回 None，由调用方降级。
+
+    2026-12-29 接入。脚本默认 apihub + 2.1 模型会超时，必须按 config.yaml
+    的 agnes.base_url / 2.5 模型覆盖（AGNES_BASE_URL / AGNES_IMAGE_MODEL）。
+    """
+    import os
+    import subprocess
+    import tempfile
+
+    script = _baoyu_script()
+    bun = _bun_bin()
+    if not script.is_file() or not Path(bun).is_file():
+        return None
+    base = endpoint.rsplit("/images/generations", 1)[0] if endpoint else AGNES_API_BASE
+    env = dict(os.environ)
+    env.update(
+        AGNES_API_KEY=api_key,
+        AGNES_BASE_URL=base,
+        AGNES_IMAGE_MODEL=os.environ.get("AGNES_IMAGE_MODEL", "agnes-image-2.5-flash"),
+    )
+    with tempfile.TemporaryDirectory() as tmp:
+        out = Path(tmp) / "cover.png"
+        try:
+            proc = subprocess.run(
+                [
+                    bun, str(script),
+                    "--prompt", prompt,
+                    "--image", str(out),
+                    "--provider", "agnes",
+                    "--ar", "16:9",
+                ],
+                env=env,
+                capture_output=True,
+                text=True,
+                timeout=timeout,
+            )
+        except Exception as e:
+            logger.warning(f"[封面] baoyu-image-gen 调用异常: {e}")
+            return None
+        if proc.returncode != 0 or not out.is_file():
+            logger.warning(
+                f"[封面] baoyu-image-gen 失败(rc={proc.returncode}): {(proc.stderr or proc.stdout or '')[:200]}"
+            )
+            return None
+        return out.read_bytes()
+
+
+def _fetch_ark_image(config: dict, prompt: str, timeout: int = 180) -> Optional[bytes]:
+    """用火山方舟 Agent Plan 的 Seedream 出图；未配 key 或失败返回 None。
+
+    2026-12-29 实测：plan 端点只认 doubao-seedream-5.x，size 必须 ≥ 9216 面积，
+    用 2048x1152（16:9）。模型/地址读 config.yaml 的 ark 段，key 读 ARK_API_KEY。
+    """
+    import os
+
+    ark = config.get("ark", {}) or {}
+    api_key = ark.get("api_key") or os.environ.get("ARK_API_KEY", "")
+    if not api_key:
+        return None
+    base = (ark.get("base_url") or "https://ark.cn-beijing.volces.com/api/plan/v3").rstrip("/")
+    model = ark.get("image_model") or "doubao-seedream-5.0-flash"
+    try:
+        resp = requests.post(
+            f"{base}/images/generations",
+            headers={"Authorization": f"Bearer {api_key}", "Content-Type": "application/json"},
+            json={"model": model, "prompt": prompt, "size": "2048x1152", "response_format": "url"},
+            timeout=timeout,
+        )
+        if resp.status_code != 200:
+            logger.warning(f"[封面] Ark 出图返回 {resp.status_code}: {resp.text[:200]}")
+            return None
+        payload = resp.json() or {}
+        try:
+            from src.monitoring import record_usage
+
+            record_usage("cover_image", model, payload.get("usage"), provider="ark")
+        except Exception as e:
+            logger.warning(f"记录出图用量失败（不影响主流程）: {e}")
+        data = payload.get("data") or []
+        url = data[0].get("url") if data else None
+        if not url:
+            logger.warning("[封面] Ark 响应缺少图片 URL")
+            return None
+        img = requests.get(url, timeout=timeout)
+        if img.status_code != 200:
+            logger.warning(f"[封面] 下载 Ark 图片失败: {img.status_code}")
+            return None
+        return img.content
+    except Exception as e:
+        logger.warning(f"[封面] Ark 出图异常: {e}")
+        return None
+
+
 def _fetch_agnes_image(
     api_key: str,
     prompt: str,
@@ -242,7 +346,17 @@ def _fetch_agnes_image(
     size: str = "1024x1024",
     timeout: int = 180,
 ) -> Optional[bytes]:
-    """调 Agnes 文生图并下载图片字节；失败返回 None（不抛异常）。"""
+    """优先 Ark Seedream，失败走 baoyu-image-gen，再失败直连 Agnes；全挂返回 None。"""
+    ark_raw = _fetch_ark_image(load_config(), prompt, timeout)
+    if ark_raw:
+        logger.info("[封面] Ark Seedream 出图成功")
+        return ark_raw
+    logger.warning("[封面] Ark 出图不可用，回退 baoyu-image-gen/Agnes")
+    raw = _fetch_baoyu_image(api_key, prompt, endpoint, timeout)
+    if raw:
+        logger.info("[封面] baoyu-image-gen 出图成功")
+        return raw
+    logger.warning("[封面] baoyu-image-gen 不可用，回退直连 Agnes")
     try:
         resp = requests.post(
             endpoint or f"{AGNES_API_BASE}/images/generations",
@@ -414,7 +528,67 @@ def generate_ai_photo_cover(
             prompt += " " + " ".join(extra)
             logger.info(f"[封面] 已注入文章线索（{len(extra)} 组）")
 
-    logger.info(f"[封面] 主题={theme}，调用 Agnes 出图…")
+    # 2026-12-29：封面 prompt 改按 baoyu-cover-image 技能规范组装（EXTEND.md 偏好），
+    # prompt 落盘到 output/cover-image/{date-hash}/prompts/cover.md 便于复现。
+    context = ""
+    keywords = []
+    elements = []
+    if spec or news_items:
+        from src.cover_context import (
+            article_keywords,
+            cover_context,
+            main_theme_for,
+            primary_subjects,
+            product_names,
+            scene_hints,
+            visual_elements_for,
+        )
+
+        context = cover_context(spec, news_items)
+        products = product_names(spec, news_items)
+        hints = scene_hints(f"{title} {context}")
+        keywords = article_keywords(spec, news_items)
+        main_theme = main_theme_for(keywords)
+        subjects = primary_subjects(spec, news_items)
+        elements = visual_elements_for(keywords, main_theme)
+        extra_bits = []
+        if products:
+            extra_bits.append("subject: " + ", ".join(subjects or products))
+        if hints:
+            extra_bits.append("visual cues: " + ", ".join(hints))
+        if keywords:
+            extra_bits.append("article keywords: " + ", ".join(keywords))
+        if elements:
+            extra_bits.append("visual elements: " + ", ".join(elements))
+        if subjects:
+            extra_bits.append("primary subjects: " + ", ".join(subjects))
+        if main_theme:
+            extra_bits.append("main theme: " + main_theme)
+        if extra_bits:
+            context = (context + " " + " ".join(extra_bits)).strip()
+    try:
+        from src.baoyu_cover import build_prompt, SKILL_DIR
+
+        if SKILL_DIR.is_dir():
+            import hashlib
+
+            slug = hashlib.md5(title.encode("utf-8")).hexdigest()[:8]
+            cover_dir = f"output/cover-image/{datetime.now().strftime('%Y%m%d')}-{slug}"
+            baoyu_theme = (
+                f"{main_theme}: " + ", ".join((subjects or []) + elements[:4])
+                if (subjects or elements)
+                else prompt
+            )
+            prompt = build_prompt(
+                title, context=context, theme_prompt=baoyu_theme, output_dir=cover_dir,
+                keywords=keywords, visual_elements=elements,
+                primary_subjects=subjects, main_theme=main_theme,
+            )
+            logger.info(f"[封面] 使用 baoyu-cover-image prompt（{cover_dir}/prompts/cover.md）")
+    except Exception as e:
+        logger.warning(f"[封面] baoyu-cover-image prompt 组装失败，沿用旧 prompt: {e}")
+
+    logger.info(f"[封面] 主题={theme}，生成底图（优先 Ark Seedream）…")
     raw = _fetch_agnes_image(api_key, prompt, _image_endpoint(config))
     if not raw:
         return None, None

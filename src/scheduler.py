@@ -269,6 +269,13 @@ def run_once() -> bool:
 
         logger.info("\n[3/4] Rendering fixed editorial layout...")
         article_html = editorial_template.render(spec)
+        # 2026-12-29：每篇正文自动配 1 张 baoyu-article-illustrator 信息图；失败不阻断
+        try:
+            from src.article_illustrator import illustrate_article
+
+            article_html = illustrate_article(title, spec, article_html)
+        except Exception as e:
+            logger.warning(f"正文插图生成失败，沿用无插图版本: {e}")
         logger.info(f"Article rendered ({len(article_html)} characters)")
 
         # 生成封面：优先写实风（Agnes 出图），失败则降级到本地渐变封面

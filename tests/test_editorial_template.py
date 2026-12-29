@@ -35,7 +35,7 @@ def test_render_uses_editorial_palette_and_structure():
     assert html.startswith("<section")
     assert et.BG in html and et.ACCENT_PRIMARY in html and et.ACCENT_SECOND in html
     assert "主标题<br>第二行" in html          # 手工断行
-    assert "壹" in html and "贰" in html and "叁" in html
+    assert "01" in html and "02" in html and "03" in html
     assert "border-left:4px solid" in html      # 数据卡 / 图表
     assert "width:41.4%" in html                # 条形图宽度 = 数值本身
     assert "数据来源（均真实可查）" in html

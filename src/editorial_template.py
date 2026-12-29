@@ -42,7 +42,7 @@ _BAR_COLORS = {
     "gray": (FAINT, "1"),
 }
 
-SECTION_NUMERALS = ["壹", "贰", "叁", "肆", "伍", "陆", "柒", "捌"]
+SECTION_NUMERALS = ["01", "02", "03", "04", "05", "06", "07", "08"]
 
 EDITORIAL_SCHEMA_DOC = """
 {
@@ -114,7 +114,9 @@ def _p(text: str, margin_bottom: int = 16) -> str:
 def _section_heading(numeral: str, heading: str, accent: str) -> str:
     color = _ACCENTS.get(accent, ACCENT_PRIMARY)
     return (
-        f'<p style="font-size:20px; font-weight:700; margin:0 0 12px; color:{INK};">'
+        f'<p data-section-heading="1" style="font-size:20px; font-weight:700; '
+        f'line-height:1.6; letter-spacing:0.3px; margin:32px 0 16px; padding-bottom:10px; '
+        f'border-bottom:2px solid {color}; color:{INK};">'
         f'<span style="color:{color}; margin-right:8px;">{numeral}</span>{_inline(heading)}</p>'
     )
 
@@ -122,7 +124,8 @@ def _section_heading(numeral: str, heading: str, accent: str) -> str:
 def _datacard(block: Dict[str, Any]) -> str:
     color = _ACCENTS.get(block.get("accent", "red"), ACCENT_PRIMARY)
     parts = [
-        f'<div style="margin:0 0 16px; padding:14px; background:{CARD_BG}; border-left:4px solid {color};">'
+        f'<div style="margin:0 0 18px; padding:16px 18px; background:{CARD_BG}; '
+        f'border-left:4px solid {color}; border-radius:10px; line-height:1.8;">'
     ]
     caption = block.get("caption")
     if caption:
@@ -153,7 +156,8 @@ def _bars(block: Dict[str, Any]) -> str:
     color = _ACCENTS.get(block.get("accent", "green"), ACCENT_SECOND)
     rows = block.get("rows") or []
     parts = [
-        f'<div style="background:{CARD_BG}; padding:16px; margin:0 0 14px; border-left:4px solid {color};">'
+        f'<div style="background:{CARD_BG}; padding:18px; margin:0 0 16px; '
+        f'border-left:4px solid {color}; border-radius:10px; line-height:1.8;">'
     ]
     caption = block.get("caption")
     if caption:
@@ -187,7 +191,7 @@ def _bars(block: Dict[str, Any]) -> str:
         )
         parts.append(
             f'<div style="width:{width:.1f}%; background:{bar_color}; height:8px; '
-            f'margin:0 0 {"0" if last else "12px"}; opacity:{opacity};"></div>'
+            f'border-radius:4px; margin:0 0 {"0" if last else "12px"}; opacity:{opacity};"></div>'
         )
     parts.append("</div>")
     return "".join(parts)
@@ -195,9 +199,9 @@ def _bars(block: Dict[str, Any]) -> str:
 
 def _quote(text: str) -> str:
     return (
-        f'<div style="background:{CARD_BG}; padding:16px; margin:0 0 16px; '
-        f'border-left:4px solid {ACCENT_PRIMARY};">'
-        f'<p style="margin:0; font-size:15px;">{_inline(text)}</p></div>'
+        f'<div style="background:{CARD_BG}; padding:18px 20px; margin:0 0 18px; '
+        f'border-left:4px solid {ACCENT_PRIMARY}; border-radius:10px;">'
+        f'<p style="margin:0; font-size:16px; line-height:1.9;">{_inline(text)}</p></div>'
     )
 
 
@@ -225,8 +229,8 @@ def _steps(block: Dict[str, Any]) -> str:
         )
         if detail:
             out.append(
-                f'<p style="margin:0 0 16px; padding-left:22px; color:{MUTED}; '
-                f'font-size:15px; line-height:1.8;">{_inline(detail)}</p>'
+                f'<p style="margin:0 0 18px; padding-left:24px; color:{MUTED}; '
+                f'font-size:15px; line-height:1.85;">{_inline(detail)}</p>'
             )
     return "".join(out)
 
@@ -244,7 +248,7 @@ def _render_blocks(blocks: List[Dict[str, Any]]) -> str:
             for j, item in enumerate(items):
                 tail = 24 if (last and j == len(items) - 1) else 8
                 out.append(
-                    f'<p style="text-indent:2em; margin:0 0 {tail}px;">'
+                    f'<p style="text-indent:2em; margin:0 0 {tail}px; line-height:1.9;">'
                     f"· {_inline(_item_text(item))}</p>"
                 )
         elif kind == "datacard":
@@ -325,18 +329,18 @@ def render(spec: Dict[str, Any]) -> str:
     )
 
     parts = [
-        f'<section style="background-color:{BG}; padding:24px 18px; max-width:677px; margin:0 auto; '
+        f'<section style="background-color:{BG}; padding:28px 20px; max-width:677px; margin:0 auto; '
         f"font-family:-apple-system,BlinkMacSystemFont,'Helvetica Neue','PingFang SC','Microsoft YaHei',sans-serif; "
-        f'color:{INK}; font-size:16px; line-height:1.9;">',
+        f'color:{INK}; font-size:16px; line-height:2; letter-spacing:0.2px;">',
         # 报头
-        f'<p style="margin:0 0 6px; font-size:13px; letter-spacing:3px; color:{ACCENT_PRIMARY}; '
+        f'<p style="margin:0 0 8px; font-size:13px; letter-spacing:4px; color:{ACCENT_PRIMARY}; '
         f'text-align:center;">{_inline(kicker)}</p>',
-        f'<p style="margin:0 0 18px; font-size:12px; letter-spacing:1px; color:{MUTED}; text-align:center; '
-        f'border-bottom:1px solid {HAIRLINE}; padding-bottom:14px;">{_inline(meta_line)}</p>',
+        f'<p style="margin:0 0 22px; font-size:12px; letter-spacing:1px; color:{MUTED}; text-align:center; '
+        f'border-bottom:1px solid {HAIRLINE}; padding-bottom:16px;">{_inline(meta_line)}</p>',
         # 标题 + 副标题
-        f'<p style="font-size:26px; font-weight:700; line-height:1.5; margin:0 0 8px; '
-        f'text-align:center;">{title_html}</p>',
-        f'<p style="font-size:14px; color:{MUTED}; text-align:center; margin:0 0 26px;">'
+        f'<p style="font-size:28px; font-weight:700; line-height:1.45; letter-spacing:0.5px; '
+        f'margin:0 0 10px; text-align:center;">{title_html}</p>',
+        f'<p style="font-size:15px; line-height:1.8; color:{MUTED}; text-align:center; margin:0 0 30px;">'
         f'{_inline(spec["subtitle"])}</p>',
     ]
 
@@ -356,8 +360,9 @@ def render(spec: Dict[str, Any]) -> str:
     # 金句收束（双线红框）
     closing = list(spec["closing"])
     box = [
-        f'<div style="background:{CARD_BG}; padding:18px; margin:0 0 18px; '
-        f'border-top:3px double {ACCENT_PRIMARY}; border-bottom:3px double {ACCENT_PRIMARY};">'
+        f'<div style="background:{CARD_BG}; padding:20px; margin:0 0 20px; '
+        f'border-top:3px double {ACCENT_PRIMARY}; border-bottom:3px double {ACCENT_PRIMARY}; '
+        f'border-radius:10px; line-height:1.9;">'
     ]
     for i, para in enumerate(closing):
         margin = "0" if i == len(closing) - 1 else "0 0 8px"
@@ -368,15 +373,16 @@ def render(spec: Dict[str, Any]) -> str:
     # 数据来源
     sources_html = "<br>".join(_inline(s, keep_links=True) for s in spec["sources"])
     parts.append(
-        f'<p style="font-size:12px; color:{MUTED}; line-height:1.8; margin:0;">'
+        f'<p style="font-size:12px; color:{MUTED}; line-height:1.9; margin:24px 0 0; '
+        f'padding-top:14px; border-top:1px solid {HAIRLINE};">'
         f'<strong style="color:{INK};">数据来源（均真实可查）</strong><br>{sources_html}</p>'
     )
 
     # 落款
     signature = spec.get("signature") or "— AI 前沿观察 · 只做有出处的判断 —"
     parts.append(
-        f'<p style="margin:22px 0 0; text-align:center; color:{FAINT}; '
-        f'font-size:12px;">{_inline(signature)}</p>'
+        f'<p style="margin:26px 0 0; text-align:center; color:{FAINT}; '
+        f'font-size:12px; letter-spacing:1px;">{_inline(signature)}</p>'
     )
     parts.append("</section>")
     return "".join(parts)

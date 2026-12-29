@@ -10,6 +10,7 @@ def isolate_monitoring_logs(tmp_path, monkeypatch):
 
     monkeypatch.setattr(monitoring, "AI_GATE_LOG", tmp_path / "ai_gate.jsonl")
     monkeypatch.setattr(monitoring, "ALERT_LOG", tmp_path / "alerts.jsonl")
+    monkeypatch.setattr(monitoring, "USAGE_LOG", tmp_path / "usage.jsonl")
     return tmp_path
 
 

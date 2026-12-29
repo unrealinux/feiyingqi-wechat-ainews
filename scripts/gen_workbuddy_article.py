@@ -403,6 +403,13 @@ def generate_article(
     )
     title = editorial_template.draft_title(spec)
     html = editorial_template.render(spec)
+    # 2026-12-29：每篇正文自动配 1 张 baoyu-article-illustrator 信息图；失败不阻断
+    try:
+        from src.article_illustrator import illustrate_article
+
+        html = illustrate_article(title, spec, html)
+    except Exception as e:
+        print(f"正文插图生成失败，沿用无插图版本: {e}")
 
     Path(preview_path).write_text(
         '<!DOCTYPE html><html lang="zh-CN"><head><meta charset="UTF-8">'

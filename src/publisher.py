@@ -10,6 +10,7 @@ import json
 import re
 import logging
 import time
+from pathlib import Path
 import requests
 from datetime import datetime
 from typing import Optional, List
@@ -210,6 +211,10 @@ class WeChatPublisher:
         import re
 
         content = re.sub(r"\n{3,}", "\n\n", content)
+        # 2026-12-29：正文里的本地插图（output/illustrations/...）先上传到微信
+        # media/uploadimg，换成 mmbiz URL 再建草稿；上传失败就移除该 img，避免草稿里
+        # 留一个微信读不到的本地路径。
+        content = self._upload_local_content_images(content)
 
         # 记录标题和作者长度，用于调试
         final_author = author or self.author
@@ -533,6 +538,45 @@ class WeChatPublisher:
         except Exception as e:
             logger.error(f"Error uploading media: {e}")
             return None
+
+    def _resolve_local_image(self, src: str) -> Optional[Path]:
+        """把正文 img src 解析成本地文件：支持 cwd 相对、output/ 相对。"""
+        from urllib.parse import unquote
+
+        raw = unquote(str(src or "").strip())
+        if not raw or raw.startswith(("http://", "https://", "data:")):
+            return None
+        candidates = [Path(raw), Path("output") / raw]
+        try:
+            root = Path(__file__).resolve().parents[1]
+            candidates += [root / raw, root / "output" / raw]
+        except Exception:
+            pass
+        for p in candidates:
+            if p.is_file():
+                return p
+        return None
+
+    def _upload_local_content_images(self, content: str) -> str:
+        """上传正文里的本地图片并替换 src；失败移除该 img 标签。"""
+        import html as _html
+
+        img_re = re.compile(r'<img\b[^>]*\bsrc=["\']([^"\']+)["\'][^>]*>', re.I)
+
+        def repl(m):
+            src = _html.unescape(m.group(1))
+            if src.startswith(("http://", "https://", "data:")):
+                return m.group(0)
+            path = self._resolve_local_image(src)
+            if not path:
+                return m.group(0)
+            url = self._upload_article_image(str(path))
+            if not url:
+                logger.warning(f"正文插图上传失败，移除该图: {src}")
+                return ""
+            return m.group(0).replace(m.group(1), url)
+
+        return img_re.sub(repl, content)
 
     def _upload_article_image(self, file_path: str) -> Optional[str]:
         """上传文章配图，返回可嵌入内容的URL"""
