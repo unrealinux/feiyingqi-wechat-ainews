@@ -589,26 +589,39 @@ def run_daily(
         _notify_failure(f"AI 味门禁拦截（{preset['name']}）: {report['total_score']}")
         return 1
 
-    # 封面：复用 build_workbuddy_cover 的 steps 版式，文案跟当天选题走
-    sys.path.insert(0, str(Path(__file__).resolve().parent))
-    from build_workbuddy_cover import build as build_cover
-
+    # 封面：2026-12-29 起优先走 baoyu-cover-image（Ark Seedream 5.5），失败再回退
+    # build_workbuddy_cover 的本地手绘 steps 版式（保留原兜底）。
     cover = f"output/{material}_cover_{stamp}.jpg"
+    ai_cover_ok = False
     try:
-        build_cover(
-            cover,
-            title_lines=preset["cover_title"].split("|"),
-            kicker=f"{spec['kicker']} · {now.strftime('%Y-%m-%d')}",
-            subtitle=preset["cover_sub"],
-            footer=spec["footer"],
-            variant="steps",
-            steps_label=preset["cover_label"],
-            # 封面配色跟素材源走：豆包那套是白底黑字蓝点缀，不能沿用蓝皮书的荧光绿
-            theme=material,
-        )
+        from src.ai_photo_cover import generate_ai_photo_cover
+
+        ok, theme = generate_ai_photo_cover(title, cover)
+        ai_cover_ok = bool(ok and Path(cover).exists())
+        if ai_cover_ok:
+            print(f"  封面 baoyu-cover-image 成功（主题 {theme}）")
     except Exception as e:
-        print(f"封面生成失败，用兜底封面: {e}")
-        cover = str(BRAND_COVER) if BRAND_COVER.exists() else ""
+        print(f"  封面 baoyu-cover-image 失败，回退本地手绘模板: {e}")
+
+    if not ai_cover_ok:
+        sys.path.insert(0, str(Path(__file__).resolve().parent))
+        from build_workbuddy_cover import build as build_cover
+
+        try:
+            build_cover(
+                cover,
+                title_lines=preset["cover_title"].split("|"),
+                kicker=f"{spec['kicker']} · {now.strftime('%Y-%m-%d')}",
+                subtitle=preset["cover_sub"],
+                footer=spec["footer"],
+                variant="steps",
+                steps_label=preset["cover_label"],
+                # 封面配色跟素材源走：豆包那套是白底黑字蓝点缀，不能沿用蓝皮书的荧光绿
+                theme=material,
+            )
+        except Exception as e:
+            print(f"封面生成失败，用兜底封面: {e}")
+            cover = str(BRAND_COVER) if BRAND_COVER.exists() else ""
 
     ok = publish_article(
         title=title,
